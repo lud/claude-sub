@@ -7,20 +7,15 @@ allowed-tools: [Bash]
 
 # sub:spawn
 
-The expansion hook normally does this whole command and blocks, costing no model
-turn. If you are reading this, the hook did not run — older CLI, or hooks disabled
-by policy — so nothing has started and the spawn is yours to do.
-
-State of play:
-
-!`"${CLAUDE_PLUGIN_ROOT}/scripts/last-spawn.sh"`
-
-## If that block says NO_SPAWN
+The plugin's hooks module normally answers this command and starts the sub,
+costing no model turn. If you are reading this, the module did not load — older
+CLI, or plugin modules refused by policy — so nothing has started and the spawn
+is yours to do.
 
 Do the spawn. One Bash call:
 
 ```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/spawn.sh" --name <suggested_name> [--model <id>[:<effort>]] [--command "/<name> [arguments]"] <<'BRIEF'
+"${CLAUDE_PLUGIN_ROOT}/scripts/spawn.sh" [--name <name>] [--model <id>[:<effort>]] [--command "/<name> [arguments]"] <<'BRIEF'
 <the task from $ARGUMENTS, verbatim, with --model and --name stripped>
 
 <context from this conversation that the task text does not carry>
@@ -46,14 +41,9 @@ and do not write the briefing with `Write` — that is the whole cost this comma
 exists to remove.
 
 The call returns as soon as the pane exists; the session boots on its own, and
-the relay tells you on a later turn if the start goes wrong. Report the sub's name and pane to the user,
-then stop. Do not poll it, do not ask whether it is done, do not run `herdr agent
+herdr notifies the user if the start goes wrong. Report the sub's name and pane
+to the user, then stop. Do not poll it, do not ask whether it is done, do not run `herdr agent
 wait`.
-
-## If that block names a sub
-
-The hook ran after all and already started it. Say so and stop — do not spawn a
-second session for the same task.
 
 ## When its report arrives
 

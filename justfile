@@ -1,4 +1,5 @@
 test:
+  claude plugin test plugins/sub
   test/run.sh
 
 # `claude plugin` writes to the config directory its own environment points at, so

@@ -95,8 +95,8 @@ agent_nickname() {
 }
 
 # This session's transcript. Cross-session messages land in it verbatim, which
-# makes it the one durable record of which subs have reported back — the relay
-# state is drained on the next turn, and the conversation may have been compacted.
+# makes it the one durable record of which subs have reported back, whatever the
+# conversation forgot in a compaction.
 transcript_file() {
   local sid
   sid="$(my_session_id)" || return 1
@@ -115,7 +115,7 @@ has_reported() { # has_reported <nickname>
 }
 
 # The header lines the briefing was rendered with, so a sub can be attributed to
-# the session that started it long after the relay state is gone.
+# the session that started it.
 briefing_field() { # briefing_field <briefing-path> <label>
   [ -f "$1" ] || return 1
   sed -n "s/^$2: *//p" "$1" | head -1
@@ -127,9 +127,8 @@ briefing_task() { # briefing_task <briefing-path>
   awk '/^## Task$/ { task = 1; next } task && NF { print; exit }' "$1" | cut -c1-120
 }
 
-# One row per sub this session started, resolved from the briefings it wrote —
-# the relay state is drained on the next turn, so the briefing files are what
-# still knows who started whom. Tab-separated: name, pane, herdr status, address,
+# One row per sub this session started, resolved from the briefings it wrote: the
+# briefing files are what knows who started whom. Tab-separated: name, pane, herdr status, address,
 # reported, task. A sub whose session is gone reads as `gone`, leaving only its
 # briefing file behind.
 sub_rows() {
@@ -165,24 +164,6 @@ next_sub_name() {
     i=$((i + 1))
   done
   printf 'sub-%s' "$$"
-}
-
-# How the two writers' records are folded back into one per sub.
-#
-# A sub's record can arrive in two pieces: the spawn writes what it knows, and the
-# detached finisher appends an outcome when the start went wrong. Outcomes sort
-# last so they win whatever order the lines landed in.
-SUB_MERGE_BY_NAME='group_by(.name) | map(sort_by(.status == "starting" | not) | add)'
-
-# Append one record to this session's relay state. Records accumulate per sub —
-# the spawn writes what it knows, the finisher writes a failed or blocked start
-# later — and the relay merges them by name.
-record_state() { # record_state <session-id> <json-object>
-  local sid="$1" json="$2"
-  [ -n "$sid" ] || return 1
-  [ -n "$json" ] || return 1
-  mkdir -p "$SUB_STATE_DIR" 2>/dev/null || return 1
-  printf '%s\n' "$json" >> "$SUB_STATE_DIR/$sid.jsonl" 2>/dev/null
 }
 
 # Phase timings, written only when SUB_PROFILE=1. The spawn's cost is dominated by

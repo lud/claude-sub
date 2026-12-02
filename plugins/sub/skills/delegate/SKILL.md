@@ -16,36 +16,44 @@ message when it finishes.
 
 ## Spawning
 
-One Bash call per sub. The script resolves this session's nickname and model,
+One `mcp__sub__spawn` call per sub. It resolves this session's nickname and model,
 writes the briefing, splits a pane and starts the session:
 
-```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/spawn.sh" --name <name> [--model <id>[:<effort>]] <<'BRIEF'
-<the task>
-
-<the context>
-BRIEF
-```
-
-- `--name` — `[a-z][a-z0-9_-]{0,31}`, unique among live agents. Task-descriptive
+- `task` — what to do, concretely: what to change, and what "done" looks like.
+- `briefing` — the context from this conversation (next section). It lands in the
+  sub's briefing file right after the task.
+- `name` — `[a-z][a-z0-9_-]{0,31}`, unique among live agents. Task-descriptive
   beats `sub-1` when you are running several: `sub-parser`, `sub-migration`.
-- `--model` — omit it and the sub inherits this session's exact model id. Pass it
+  Omit it for the next free `sub-N`.
+- `model` — omit it and the sub inherits this session's exact model id. Pass it
   only when the user asked for a different one, or when the work is clearly
   cheaper than this conversation. A `:<effort>` suffix (`low`, `medium`, `high`,
   `xhigh`, `max`) sets the sub's effort level: `sonnet:high`, or `:high` to keep
   the inherited model. Without it the sub runs at Claude Code's default effort.
-- `--command "/<name> [arguments]"` — when the task is to run a skill or slash
+- `command` — `"/<name> [arguments]"`, when the task is to run a skill or slash
   command (the user may write it `--/<name>`). The sub starts with it as its first
-  prompt, so it expands as if the user typed it there; the heredoc carries only
-  the context.
+  prompt, so it expands as if the user typed it there; `task` and `briefing` then
+  carry only the context.
 - Spawning several at once is fine and is the point — one call each, in one
-  message so they run concurrently. Give each one a slice that does not need the
-  others' output; they cannot see each other.
+  message. Each call returns in milliseconds and the subs boot side by side. Give
+  each one a slice that does not need the others' output; they cannot see each
+  other.
 
 Do not call `ListAgents`, do not run `herdr pane split` or `herdr agent start`,
-and do not write the briefing file yourself. The script is the only supported way
-a sub gets created, and it records the spawn so nothing is lost if this
-conversation is compacted.
+and do not write the briefing file yourself. The tool is the only supported way
+a sub gets created.
+
+When `mcp__sub__spawn` is not among your tools, the plugin's hooks module did not
+load. Spawn through the script instead, one Bash call per sub, with the task and
+the briefing in the heredoc:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/scripts/spawn.sh" --name <name> [--model <id>[:<effort>]] [--command "/<name> [arguments]"] <<'BRIEF'
+<the task>
+
+<the briefing>
+BRIEF
+```
 
 ## The briefing is the whole job
 
@@ -67,8 +75,8 @@ walked in.
 The call returns as soon as the pane exists and the briefing is written —
 `SUB_STARTING`. The new session's boot is deliberately not waited on, so that
 output is proof the pane and briefing are real, not that the session reached a
-prompt. If the start goes wrong, the relay tells you on a later turn; otherwise
-the sub reports by message when it finishes.
+prompt. If the start goes wrong, a note tells you on a later turn; otherwise the
+sub reports by message when it finishes.
 
 Tell the user which subs you started and in which panes. Then carry on with your
 own work, or stop.
@@ -87,8 +95,8 @@ as a parameter and has no shell to escape.
 
 ## When it fails
 
-`FAILED TO START` from the relay means no agent ever appeared in the pane, and the
-user gets a herdr notification at the moment it happens. Same for a sub reported
+A `FAILED TO START` note means no agent ever appeared in the pane, and the user
+gets a herdr notification at the moment it happens. Same for a sub reported
 as waiting at a dialog — folder trust for a cwd they never accepted, or a
 permission request. Both are their decision: tell them which pane is waiting, do
 not answer it for them, and do not spawn a replacement.

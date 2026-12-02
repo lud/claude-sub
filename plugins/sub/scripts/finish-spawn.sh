@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The slow half of a spawn: wait for the sub to reach an interactive prompt,
-# resolve its messaging nickname, and record a start that went wrong for the
-# parent's relay. A start that went right needs no record: the sub reports itself.
+# resolve its messaging nickname, and notify the user of a start that went wrong.
+# A start that went right needs no notice: the sub reports itself.
 #
 # `herdr agent start` blocks for as long as Claude Code takes to boot — measured
 # between 4.4s and 12.5s, and there is no no-wait mode; --timeout only caps it.
@@ -20,7 +20,6 @@ name="${SUB_F_NAME:?}"
 pane="${SUB_F_PANE:?}"
 model="${SUB_F_MODEL:?}"
 briefing="${SUB_F_BRIEFING:?}"
-sid="${SUB_F_SID:-}"
 detached="${SUB_F_DETACHED:-0}"
 parent="${SUB_F_PARENT:-}"
 
@@ -60,12 +59,8 @@ if ! printf '%s' "$start" | jq -e '.result' >/dev/null 2>&1; then
   prof "finish: pane probed"
 
   if [ -z "$agent" ]; then
-    record_state "$sid" "$(jq -nc --arg n "$name" --arg p "$pane" --arg e "$start" \
-      '{name:$n,pane:$p,status:"failed",error:$e}')"
-
-    # Detached, nothing is reading this script's stdout, so the failure would sit in
-    # the state file until the parent's next turn. The user is the one who has to act
-    # on a folder-trust dialog, so tell them now rather than whenever they next type.
+    # Detached, nothing is reading this script's stdout. The user is the one who has
+    # to act on a folder-trust dialog, so tell them now.
     if [ "$detached" -eq 1 ]; then
       herdr notification show "sub: $name failed to start" \
         --body "Pane $pane is open but no agent ever appeared in it. Usually the folder-trust dialog for this directory." \
@@ -104,12 +99,6 @@ fi
 # Never fatal — the sub's first report carries the nickname regardless.
 nickname="$(agent_nickname "$pane" 2>/dev/null)" || nickname=""
 prof "finish: nickname resolved"
-
-if [ "$blocked" = yes ]; then
-  record_state "$sid" "$(jq -nc --arg n "$name" --arg p "$pane" \
-    '{name:$n,pane:$p,status:"blocked"}')"
-  prof "finish: state recorded"
-fi
 
 # A sub waiting at a dialog is running, but it has not read its briefing yet and
 # only the user can let it through. Same reasoning as a failed start: waiting for

@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Writes the briefing, splits a pane, starts the sub session, records the spawn
-# for the parent's relay. The briefing body (task + context) comes from stdin.
+# Writes the briefing, splits a pane and starts the sub session. The briefing body
+# (task + context) comes from stdin.
 #
-# This is the one place a sub is ever created. The zero-turn hook, the /sub:spawn
-# fallback body and the delegate skill all funnel through here.
+# The fallback spawn, for when the plugin's hooks module does not load: the
+# /sub:spawn body and the delegate skill reach it then.
 #
 # Everything here is milliseconds except `herdr agent start`, which blocks for as
 # long as Claude Code takes to boot — measured between 4.4s and 12.5s on the same
 # machine. That call lives in finish-spawn.sh and is detached by default: no
 # caller needs its result, because the briefing is complete before the pane is
-# split and the relay reports a start that went wrong. --wait runs it inline.
+# split and herdr notifies the user of a start that went wrong. --wait runs it
+# inline.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
@@ -125,24 +126,10 @@ pane="$(printf '%s' "$split" | jq -r '.result.pane.pane_id // empty' 2>/dev/null
 [ -n "$pane" ] || die "pane split failed: $split"
 prof "spawn: pane split"
 
-# Recorded before the sub has booted, not after: the relay announces a hook spawn
-# on the parent's very next turn, which can be the sub's own report. The finisher
-# amends it by name only when the start goes wrong.
-state_recorded=no
-sid="$(my_session_id)"
-task_line="$(printf '%s' "$body" | tr '\n' ' ' | cut -c1-200)"
-if record_state "$sid" "$(jq -nc --arg n "$name" --arg p "$pane" --arg m "$model" \
-      --arg e "$effort" --arg c "$PWD" --arg b "$briefing" --arg t "$task_line" --arg o "$origin" \
-      --argjson ts "$(date +%s)" \
-      '{name:$n,pane:$p,model:$m,effort:(if $e == "" then null else $e end),cwd:$c,briefing:$b,task:$t,origin:$o,
-        status:"starting",ts:$ts}')"; then
-  state_recorded=yes
-fi
-
 finish_env=(
   "SUB_F_NAME=$name" "SUB_F_PANE=$pane" "SUB_F_MODEL=$model"
   "SUB_F_EFFORT=$effort"
-  "SUB_F_BRIEFING=$briefing" "SUB_F_SID=$sid" "SUB_F_PARENT=$parent"
+  "SUB_F_BRIEFING=$briefing" "SUB_F_PARENT=$parent"
   "SUB_F_COMMAND=$command"
 )
 [ -n "${SUB_PROFILE:-}" ] && finish_env+=("SUB_PROFILE=$SUB_PROFILE")
@@ -166,11 +153,10 @@ SUB_STARTING
   cwd:        $PWD
   briefing:   $briefing
   reports to: $parent
-  state recorded: $state_recorded
 
 The pane is open and the briefing is written. The session is still booting. If
-it fails to start or stops at a dialog, the relay says so on a later turn;
-otherwise it reports by message when it is done.
+it fails to start or stops at a dialog, herdr notifies the user; otherwise it
+reports by message when it is done.
 EOF
   exit 0
 fi
@@ -178,6 +164,5 @@ fi
 out="$(env "${finish_env[@]}" SUB_F_DETACHED=0 bash "$here/finish-spawn.sh" 2>&1)"
 rc=$?
 printf '%s\n' "$out"
-[ $rc -eq 0 ] && echo "  state recorded: $state_recorded"
 prof "spawn: finisher returned inline"
 exit $rc
