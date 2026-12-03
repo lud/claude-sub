@@ -2,11 +2,14 @@ test:
   claude plugin test plugins/sub
   test/run.sh
 
+validate:
+  claude plugin validate
+
 # `claude plugin` writes to the config directory its own environment points at, so
 # a machine that sets CLAUDE_CONFIG_DIR needs one pass per directory holding a copy.
 
 # Reinstall the plugin from this checkout.
-install:
+install: validate test
   #!/usr/bin/env bash
   set -euo pipefail
 
