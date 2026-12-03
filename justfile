@@ -3,7 +3,7 @@ test:
   test/run.sh
 
 validate:
-  claude plugin validate
+  claude plugin validate .
 
 # `claude plugin` writes to the config directory its own environment points at, so
 # a machine that sets CLAUDE_CONFIG_DIR needs one pass per directory holding a copy.
@@ -14,7 +14,11 @@ install: validate test
   set -euo pipefail
 
   reinstall() { # reinstall [env-args...]
-    env "$@" claude plugin marketplace update claude-sub
+    if env "$@" claude plugin marketplace list --json | jq -e 'any(.[]; .name == "claude-sub")' >/dev/null; then
+      env "$@" claude plugin marketplace update claude-sub
+    else
+      env "$@" claude plugin marketplace add "{{justfile_directory()}}"
+    fi
     env "$@" claude plugin uninstall sub@claude-sub || true
     env "$@" claude plugin install sub@claude-sub
   }
