@@ -3,7 +3,8 @@ test:
   test/run.sh
 
 validate:
-  claude plugin validate .
+  claude plugin validate --strict plugins/sub
+  claude plugin validate --strict .
 
 # `claude plugin` writes to the config directory its own environment points at, so
 # a machine that sets CLAUDE_CONFIG_DIR needs one pass per directory holding a copy.
