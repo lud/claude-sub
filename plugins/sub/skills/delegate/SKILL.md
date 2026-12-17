@@ -24,7 +24,7 @@ writes the briefing, splits a pane and starts the session:
   sub's briefing file right after the task.
 - `name` — `[a-z][a-z0-9_-]{0,31}`, unique among live agents. Task-descriptive
   beats `sub-1` when you are running several: `sub-parser`, `sub-migration`.
-  Omit it for the next free `sub-N`.
+  Omit it for the next `sub-N`, a number never used before.
 - `model` — omit it and the sub inherits this session's exact model id. Pass it
   only when the user asked for a different one, or when the work is clearly
   cheaper than this conversation. A `:<effort>` suffix (`low`, `medium`, `high`,

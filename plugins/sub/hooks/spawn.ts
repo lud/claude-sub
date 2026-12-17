@@ -47,14 +47,12 @@ async function spawnInHerdr($: EngineInterface, request: SpawnRequest): Promise<
   if (!parent) throw new SpawnRefused("could not resolve this session's messaging nickname")
 
   const dir = await tasksDir($)
-  const name = request.name || (await nextSubName($, dir))
-  if (!validSubName(name)) throw new SpawnRefused(`sub name must match [a-z][a-z0-9_-]{0,31}: ${name}`)
+  const name = request.name ? await givenName($, request.name) : await nextSubName($, dir)
 
   const { model: askedModel, effort } = splitModel(request.model)
   const model = askedModel || (await $.session.model())
 
   const briefing = `${dir}/${name}.md`
-  if (await agentGet($, name)) throw new SpawnRefused(`agent name already live: ${name} (pick another name)`)
 
   const cwd = await $.session.cwd()
   const template = await $.fs.read(`${$.plugin.root}/templates/briefing.md`)
@@ -63,6 +61,8 @@ async function spawnInHerdr($: EngineInterface, request: SpawnRequest): Promise<
   // take the same name.
   const { isSet } = await $.fs.write(briefing, text, { ifVersion: 0 })
   if (!isSet) throw new SpawnRefused(`briefing already exists: ${briefing} (pick another name)`)
+
+  await removeOldBriefings($, dir)
 
   const pane = await splitForSub($, from, cwd, { name, briefing, parent })
   const spawned: Spawned = { name, pane, model, effort, command, cwd, briefing, parent, task: taskLine(body) }
@@ -94,13 +94,47 @@ async function splitForSub(
   return pane
 }
 
+async function givenName($: EngineInterface, name: string): Promise<string> {
+  if (!validSubName(name)) throw new SpawnRefused(`sub name must match [a-z][a-z0-9_-]{0,31}: ${name}`)
+  if (await agentGet($, name)) throw new SpawnRefused(`agent name already live: ${name} (pick another name)`)
+
+  return name
+}
+
+const COUNTER_KEY = 'subCounter'
+const BRIEFING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+
+// The counter holds the last number drawn and only goes up, so a name is never
+// drawn twice; the versioned write keeps parents spawning at once apart.
 async function nextSubName($: EngineInterface, dir: string): Promise<string> {
-  for (let i = 1; i <= 99; i++) {
-    const name = `sub-${i}`
+  for (;;) {
+    const held = await $.store.get(COUNTER_KEY, { isVersioned: true })
+    const drawn = (Number(held.value ?? (await highestBriefingNumber($, dir)))) + 1
+    const { isSet } = await $.store.set(COUNTER_KEY, drawn, { ifVersion: held.version })
+    if (!isSet) continue
+
+    const name = `sub-${drawn}`
     if (!(await agentGet($, name)) && !(await $.fs.exists(`${dir}/${name}.md`))) return name
   }
+}
 
-  return `sub-${(await $.clock.now()) % 100_000}`
+async function highestBriefingNumber($: EngineInterface, dir: string): Promise<number> {
+  if (!(await $.fs.exists(dir))) return 0
+  const numbers = (await $.fs.list(dir)).map(entry => /^sub-(\d+)\.md$/.exec(entry.name)?.[1]).filter(Boolean)
+
+  return Math.max(0, ...numbers.map(Number))
+}
+
+async function removeOldBriefings($: EngineInterface, dir: string): Promise<void> {
+  const oldest = (await $.clock.now()) - BRIEFING_MAX_AGE_MS
+  for (const entry of await $.fs.list(dir)) {
+    if (entry.kind !== 'file' || entry.isLink || !entry.name.endsWith('.md') || entry.mtimeMs >= oldest) continue
+    try {
+      await $.fs.remove(`${dir}/${entry.name}`)
+    } catch {
+      // a briefing that stays is no reason to stop the spawn
+    }
+  }
 }
 
 // `agent start` answers whether the pane reached an idle prompt. A sub starts with

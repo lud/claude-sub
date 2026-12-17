@@ -27,6 +27,8 @@ type SubSpec = {
   herdrFails?: boolean
   // herdr refuses to close its pane.
   paneCloseFails?: boolean
+  // How long ago its briefing was last modified: 10 minutes unless given.
+  briefingAgeMs?: number
 }
 
 type Sub = Required<Pick<SubSpec, 'name'>> & SubSpec & { pane: string; pid: number; sessionId: string }
@@ -39,6 +41,8 @@ type World = {
 }
 
 const TASKS = '/cfg/sub-tasks'
+const NOW = Date.UTC(2026, 11, 17, 12)
+const MINUTE = 60_000
 
 function briefing(name: string, parent: string): string {
   return `# Briefing for ${name}
@@ -69,11 +73,13 @@ function world(
   const expansions: string[] = []
   const subs = new Map<string, Sub>()
   const live = new Map<string, Sub>()
+  const mtimes = new Map<string, number>()
 
   specs.forEach((spec, i) => {
     const sub: Sub = { ...spec, pane: `w1:p${11 + i}`, pid: 5001 + i, sessionId: `sess-${spec.name}` }
     subs.set(sub.name, sub)
     files.set(`${TASKS}/${sub.name}.md`, briefing(sub.name, sub.parent ?? 'test-parent'))
+    mtimes.set(`${TASKS}/${sub.name}.md`, NOW - (sub.briefingAgeMs ?? 10 * MINUTE))
     if (!sub.status) return
     live.set(sub.name, sub)
     if (sub.hasNoRegistry) return
@@ -90,6 +96,7 @@ function world(
 
   const findLive = (target: string) => [...live.values()].find(sub => sub.name === target || sub.pane === target)
 
+  mock.clock(on, { now: NOW })
   mock.store(on, store)
   mock.env(on, { HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p1', CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home/u', ...env })
   on('process.hookEnv', () => ({ value: { CLAUDE_PID: '4242' } }))
@@ -98,8 +105,19 @@ function world(
   on('fs.list', (_, e) => ({
     value: [...files.keys()]
       .filter(path => path.startsWith(`${e.path}/`) && !path.slice(e.path.length + 1).includes('/'))
-      .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })),
+      .map(path => ({
+        name: path.slice(e.path.length + 1),
+        kind: 'file' as const,
+        size: 1,
+        mtimeMs: mtimes.get(path) ?? 0,
+        isLink: false,
+      })),
   }))
+  on('fs.stat', (_, e) =>
+    files.has(e.path)
+      ? { value: { kind: 'file', size: 1, mtimeMs: mtimes.get(e.path) ?? 0, isLink: false, version: 1 } }
+      : { deny: `ENOENT: no such file or directory, stat '${e.path}'` },
+  )
   on('fs.read', (_, e) => {
     const text = files.get(e.path)
     return text === undefined ? { deny: `ENOENT ${e.path}` } : { value: text }
@@ -490,6 +508,46 @@ describe('/sub:prune, no argument', () => {
     expect(answer.text).toMatch(/no sub/i)
     expect(actions(w)).toEqual([])
     expect(hasBriefing(w, 'sub-1')).toBe(true)
+  })
+})
+
+describe('/sub:prune, a sub of this session whose agent herdr does not know', () => {
+  test('its briefing is younger than 2 minutes, named or not, with --force too: its line is SKIPPED <name> saying it is still starting, its briefing stays, it is not counted as closed', async ($, on) => {
+    const w = world(on, [
+      { name: 'sub-1', briefingAgeMs: 2 * MINUTE - 1 },
+      { name: 'sub-2', briefingAgeMs: 0 },
+      { name: 'sub-3', briefingAgeMs: MINUTE },
+    ])
+
+    const unnamed = await prune($)
+    const named = await prune($, 'sub-2')
+    const forced = await prune($, '--force sub-3')
+
+    for (const [answer, names] of [
+      [unnamed, ['sub-1', 'sub-2', 'sub-3']],
+      [named, ['sub-2']],
+      [forced, ['sub-3']],
+    ] as const) {
+      for (const name of names) {
+        const line = lines(answer).find(l => l.startsWith(`SKIPPED ${name} `))
+        expect(line).toMatch(/still starting/)
+      }
+      expect(answer.text).not.toMatch(/CLEARED|CLOSED/)
+      expect(lastLine(answer)).toMatch(/nothing to prune/i)
+      expect(answer.context).toBeUndefined()
+    }
+    for (const name of ['sub-1', 'sub-2', 'sub-3']) expect(hasBriefing(w, name)).toBe(true)
+    expect(actions(w)).toEqual([])
+  })
+
+  test('its briefing is 2 minutes old or older: cleared as before', async ($, on) => {
+    const w = world(on, [{ name: 'sub-1', briefingAgeMs: 2 * MINUTE }])
+
+    const answer = await prune($)
+
+    expect(lines(answer)).toContain('CLEARED sub-1')
+    expect(hasBriefing(w, 'sub-1')).toBe(false)
+    expect(lastLine(answer)).toBe('1 closed, 0 left alone')
   })
 })
 

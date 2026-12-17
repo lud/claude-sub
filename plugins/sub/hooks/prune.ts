@@ -5,8 +5,10 @@ import { HerdrFailed, agentGet, herdr, type HerdrAgent } from './herdr'
 import { reportedAddresses } from './reports'
 import { myNickname, readRegistries, tasksDir } from './session'
 
-type Sub = { name: string; agent?: HerdrAgent; hasReported: boolean }
+type Sub = { name: string; agent?: HerdrAgent; hasReported: boolean; briefingMtimeMs: number }
 type Outcome = { name: string; line: string; isClosed: boolean }
+
+const STARTING_MS = 2 * 60_000
 
 const refuse = (text: string): CommandRunResult => ({ text, isTextDisplayOnly: true })
 
@@ -68,7 +70,7 @@ async function subsOfThisSession($: EngineInterface, dir: string, only: string[]
     const name = entry.name.slice(0, -'.md'.length)
     const agent = await agentGet($, name)
     const socket = registries.find(registry => registry.sessionId === agent?.agent_session?.value)?.messagingSocketPath
-    subs.push({ name, agent, hasReported: socket !== undefined && reported.includes(`uds:${socket}`) })
+    subs.push({ name, agent, hasReported: socket !== undefined && reported.includes(`uds:${socket}`), briefingMtimeMs: entry.mtimeMs })
   }
 
   return subs
@@ -78,6 +80,7 @@ async function pruneSub($: EngineInterface, dir: string, sub: Sub, isForced: boo
   const { name, agent } = sub
   const briefing = `${dir}/${name}.md`
   if (!agent) {
+    if ((await $.clock.now()) - sub.briefingMtimeMs < STARTING_MS) return { name, line: `SKIPPED ${name} — still starting`, isClosed: false }
     await $.fs.remove(briefing)
     return { name, line: `CLEARED ${name}`, isClosed: true }
   }
