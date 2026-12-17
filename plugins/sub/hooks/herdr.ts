@@ -10,7 +10,7 @@ export type HerdrAgent = {
 type HerdrAnswer = {
   exitCode: number
   said: string
-  json: { result?: { agent?: HerdrAgent; pane?: { pane_id?: string } } } | undefined
+  json: { result?: { agent?: HerdrAgent; pane?: { pane_id?: string } }; error?: { code?: string } } | undefined
 }
 
 export class HerdrFailed extends Error {}
@@ -23,9 +23,10 @@ export async function herdr($: EngineInterface, args: string[], timeoutMs?: numb
     throw new HerdrFailed(`herdr did not run to completion: ${error instanceof Error ? error.message : String(error)}`)
   }
 
-  return { exitCode: run.exitCode, said: `${run.stdout}${run.stderr}`.trim(), json: parseJson(run.stdout) }
+  return { exitCode: run.exitCode, said: `${run.stdout}${run.stderr}`.trim(), json: parseJson(run.stdout) ?? parseJson(run.stderr) }
 }
 
+// A success is JSON on stdout; an error is JSON on stderr, with stdout empty.
 function parseJson(text: string) {
   try {
     return JSON.parse(text)
@@ -38,9 +39,11 @@ function parseJson(text: string) {
 // took a name, which is what tells a session that never came up from one that
 // came up and went straight to work.
 export async function agentGet($: EngineInterface, target: string): Promise<HerdrAgent | undefined> {
-  const { json } = await herdr($, ['agent', 'get', target])
+  const { json, said } = await herdr($, ['agent', 'get', target])
+  if (json?.error?.code === 'agent_not_found') return undefined
+  if (!json?.result?.agent) throw new HerdrFailed(`herdr agent get ${target} failed: ${said}`)
 
-  return json?.result?.agent
+  return json.result.agent
 }
 
 export async function paneSplit(

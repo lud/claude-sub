@@ -1,6 +1,9 @@
 import type { CommandRunResult, EngineInterface, Register, ToolCallResult } from 'claude-code'
 
 import { parseSpawnArgs } from './args'
+import { reportNote, protocolSection, resolveParent } from './parent'
+import { pruneCommand } from './prune'
+import { recordReport } from './reports'
 import { SpawnRefused, type Spawned, describeModel, spawnSub } from './spawn'
 
 const SPAWN_TOOL = {
@@ -35,6 +38,27 @@ export const register: Register = on => {
   on('command.run', { command: 'sub:spawn' }, async ($, e) => spawnCommand($, e.args))
 
   on('tool.run', { tool: 'mcp__sub__spawn' }, async ($, e) => spawnTool($, e))
+
+  on('command.run', { command: 'sub:prune' }, async ($, e) => pruneCommand($, e.args))
+
+  on('command.run', { command: 'sub:report' }, async ($, e, next) => {
+    const answer = await next(e)
+
+    return { ...answer, context: [...(answer.context ?? []), reportNote(await resolveParent($))] }
+  })
+
+  on('session.receive', async ($, e, next) => {
+    if (e.origin.kind === 'peer') await recordReport($, e.text)
+
+    return next(e)
+  })
+
+  on('prompt.compose', async ($, e, next) => {
+    const { sections } = await next(e)
+    const parent = await resolveParent($)
+
+    return { sections: parent ? [...sections, protocolSection(parent)] : sections }
+  })
 }
 
 async function spawnCommand($: EngineInterface, args: string): Promise<CommandRunResult> {

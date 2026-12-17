@@ -44,16 +44,7 @@ and do not write the briefing file yourself. The tool is the only supported way
 a sub gets created.
 
 When `mcp__sub__spawn` is not among your tools, the plugin's hooks module did not
-load. Spawn through the script instead, one Bash call per sub, with the task and
-the briefing in the heredoc:
-
-```bash
-"${CLAUDE_PLUGIN_ROOT}/scripts/spawn.sh" --name <name> [--model <id>[:<effort>]] [--command "/<name> [arguments]"] <<'BRIEF'
-<the task>
-
-<the briefing>
-BRIEF
-```
+load. Tell the user so, and do nothing else: no spawn by hand.
 
 ## The briefing is the whole job
 

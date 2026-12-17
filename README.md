@@ -110,7 +110,9 @@ its report.
 ## Reclaiming panes
 
 A sub stays at its prompt after reporting, because the user may still want it.
-`/sub:prune` is how those panes come back, and only the user can call it.
+`/sub:prune` is how those panes come back, and only the user can call it. The
+module answers it without a model turn: the answer is shown line by line, and the
+model is told which subs were closed so it does not keep addressing them.
 
 What the parent can know about a sub is whether it has **reported**, so that is
 what decides:
@@ -124,23 +126,39 @@ what decides:
   something since, and that something did not come from here.
 - **Gone** — only its briefing file is left to remove.
 
-Which subs are this session's comes from the briefings it wrote, and whether one
-reported comes from this session's transcript, where every cross-session message
-is recorded under the sender's address. Both outlive a compaction, so
-`/sub:prune` still works in a conversation that has forgotten spawning anything.
+Which subs are this session's comes from the briefings it wrote. Whether one
+reported comes from the parent's own `session.receive` hook: a peer message
+carries the sender's address (`uds:<socket path>`), which the module records in
+`$.state`, kept with the transcript (`$.store` is shared by every session of the user, so it holds no report). A sub has reported when the messaging socket of its
+session, found through herdr's `agent_session` and the registry file under
+`<config dir>/sessions/`, is a recorded address. The address is kept, not the
+nickname, which changes with the session's title. All of it outlives a
+compaction, a reload and a resume, so `/sub:prune` still works in a conversation
+that has forgotten spawning anything.
+
+With no name it closes the subs that reported and clears the briefings of the gone
+ones; with names, exactly those. `--force`, with names only, overrides the two
+refusals.
 
 Each sub is sent `/exit` and given a moment to end itself before its pane is
 closed, so the session writes its own ending rather than being hung up on.
 
+## Reporting
+
+`/sub:report`, typed in a sub, costs a turn: the model writes the report. The
+module resolves the parent the sub reports to — the pane environment first, the
+briefing next, never a nickname picked from a listing — and gives it to the model
+beside the command. In a sub, the system prompt also carries the sub protocol (who
+the parent is, the task, the duty to report), so it survives a compaction.
+
 ## Layering
 
-Every automatic path degrades to a working manual one:
+What happens when something is missing:
 
 - Hooks module cannot load (older CLI, plugin modules refused by policy) → the
-  `/sub:spawn` command expands, and its body has the model spawn the sub through
-  `scripts/spawn.sh`; the delegate skill, finding no `mcp__sub__spawn` tool, uses
-  the same script. A start that goes wrong then reaches the user as a herdr
-  notification.
+  plugin does nothing. The bodies of `/sub:spawn` and `/sub:prune`, the body of
+  `/sub:report` finding no parent note in its context, and the delegate skill,
+  finding no `mcp__sub__spawn` tool, tell the user the module did not load.
 - `herdr agent start` never sees an idle prompt → the pane decides. A live agent
   there is a running sub, and only an empty pane is a failure. The name the start
   never registered is applied to the pane agent afterwards, so `/sub:report` and
@@ -154,24 +172,21 @@ Every automatic path degrades to a working manual one:
 
 ```
 plugins/sub/
-  commands/spawn.md        /sub:spawn  — answered by the module; its body is the fallback
+  commands/spawn.md        /sub:spawn  — answered by the module; its body says it did not load
   commands/report.md       /sub:report — update from the sub's pane
-  commands/prune.md        /sub:prune  — close the subs that are finished with
+  commands/prune.md        /sub:prune  — answered by the module; its body says it did not load
   skills/delegate/         /sub:delegate — the briefing-writing path
   hooks/hooks.json         names the hooks module
-  hooks/register.ts        /sub:spawn, the mcp__sub__spawn tool
+  hooks/register.ts        /sub:spawn, /sub:prune, /sub:report, the mcp__sub__spawn tool
   hooks/spawn.ts           the only place a sub is created, and the boot wait
   hooks/args.ts            /sub:spawn arguments, model and effort, sub names
   hooks/briefing.ts        briefing rendering
   hooks/herdr.ts           herdr calls, by argument vector
-  hooks/session.ts         config dir, this session's nickname
+  hooks/session.ts         config dir, this session's nickname, session registries
+  hooks/prune.ts           /sub:prune: which subs are closed, and closing them
+  hooks/reports.ts         the addresses that reported, in $.state, kept with the transcript
+  hooks/parent.ts          the parent a sub reports to, the sub protocol
   tests/                   claude plugin test
-  scripts/spawn.sh         fallback spawn, for the /sub:spawn body and the skill
-  scripts/finish-spawn.sh  fallback boot wait
-  scripts/parent.sh        pre-run for /sub:report
-  scripts/subs.sh          what this session started, and what became of it
-  scripts/prune.sh         exit a sub, close its pane, drop its briefing
-  scripts/lib.sh           shared by the scripts
   templates/briefing.md    what the sub reads in its first turn
 ```
 
@@ -229,9 +244,10 @@ re-check if a version bump breaks it:
   case where the user has to act.
 - `herdr agent prompt <name> "/exit" --wait --until done` ends a sub cleanly, and
   `herdr pane close <pane-id>` reclaims the pane whether or not the exit landed.
-- Cross-session messages are recorded in the receiving session's transcript with
-  the sender's address in `from-name`, which is what makes "has it reported yet"
-  answerable from a script.
+- A peer message reaches `session.receive` with `origin.kind` `peer` and a text
+  wrapped as `<cross-session-message from="uds:<socket path>" from-name="…">`;
+  the socket path is the `messagingSocketPath` of the sender's registry file,
+  which is what makes "has it reported yet" answerable.
 
 ## Context never travels through a shell
 
@@ -256,12 +272,6 @@ the `herdr agent start` arguments, and how a start that never reports ready is
 classified. Beneath the plugin, the tests answer `$.fs`, `$.env`, `$.clock` and a
 `herdr` on `$.process.run` from memory, so they touch neither the real config
 directory nor herdr.
-
-`test/run.sh` covers the scripts: the fallback spawn and finisher, and which subs
-a prune is allowed to close, every case against a fixture config directory and a
-`herdr` stub on `PATH`. The suite unsets `SUB_TASKS_DIR` and the session-id
-variables before it starts, so a session started by `/sub:spawn` runs it against
-the fixture too.
 
 ## Iterating
 

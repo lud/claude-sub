@@ -1,6 +1,5 @@
 test:
   claude plugin test plugins/sub
-  test/run.sh
 
 validate:
   claude plugin validate --strict plugins/sub

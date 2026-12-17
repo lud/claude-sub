@@ -1,4 +1,4 @@
 {
-  "description": "Zero-turn /sub:spawn, the mcp__sub__spawn tool, and the notice of a sub that did not get going.",
+  "description": "Zero-turn /sub:spawn and /sub:prune, the mcp__sub__spawn tool, the notice of a sub that did not get going, the record of which subs reported, and for /sub:report and in a sub's system prompt, the parent the sub reports to.",
   "modules": ["./register.ts"]
 }

@@ -37,3 +37,11 @@ export function renderBriefing(template: string, fields: BriefingFields): string
 export function taskLine(body: string): string {
   return body.replaceAll('\n', ' ').slice(0, 200)
 }
+
+export function briefingField(briefing: string, label: string): string | undefined {
+  return briefing.match(new RegExp(`^${label}: *(.*)$`, 'm'))?.[1]
+}
+
+export function briefingTask(briefing: string): string | undefined {
+  return briefing.split(/^## Task\n/m)[1]?.trim()
+}

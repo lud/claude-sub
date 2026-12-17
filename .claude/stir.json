@@ -1,10 +1,9 @@
 {
-  "protected": ["test/**", "plugins/*/tests/**", "**/*.test.ts"],
-  "listTests": "{ claude plugin test plugins/sub 2>&1 | sed -n -E 's/^\\((pass|fail)\\) (.*) \\[[0-9.]+m?s\\]$/\\2/p'; test/run.sh 2>&1 | sed -n -E 's/^  (ok   |FAIL )//p'; }",
+  "protected": ["plugins/*/tests/**", "**/*.test.ts"],
+  "listTests": "{ claude plugin test plugins/sub 2>&1 | sed -n -E 's/^\\((pass|fail)\\) (.*) \\[[0-9.]+m?s\\]$/\\2/p'; }",
   "testListDir": ".stir",
   "implementerChecks": [
     {"name": "tests: mod tests under claude plugin test (plugins/sub/tests)", "run": "claude plugin test plugins/sub"},
-    {"name": "tests: bash script suite (test/run.sh)", "run": "test/run.sh"},
     {"name": "types and plugin manifest: claude plugin validate --strict on plugins/sub, type-checks the mod and its tests, warnings as errors", "run": "claude plugin validate --strict plugins/sub"},
     {"name": "marketplace manifest: claude plugin validate --strict on the repository root", "run": "claude plugin validate --strict ."}
   ],

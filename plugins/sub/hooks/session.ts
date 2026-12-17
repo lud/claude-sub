@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
-type Registry = { name?: string; sessionId?: string }
+export type Registry = { name?: string; sessionId?: string; messagingSocketPath?: string }
 
 export async function claudeDir($: EngineInterface): Promise<string> {
   const configured = await $.env.get('CLAUDE_CONFIG_DIR')
@@ -23,13 +23,8 @@ export async function myNickname($: EngineInterface): Promise<string | undefined
     if (own?.name) return own.name
   }
   const sessionId = await $.session.id()
-  for (const entry of await $.fs.list(dir)) {
-    if (!entry.name.endsWith('.json')) continue
-    const registry = await readRegistry($, `${dir}/${entry.name}`)
-    if (registry?.sessionId === sessionId && registry.name) return registry.name
-  }
 
-  return undefined
+  return (await readRegistries($)).find(registry => registry.sessionId === sessionId && registry.name)?.name
 }
 
 async function readRegistry($: EngineInterface, path: string): Promise<Registry | undefined> {
@@ -38,4 +33,16 @@ async function readRegistry($: EngineInterface, path: string): Promise<Registry 
   } catch {
     return undefined
   }
+}
+
+export async function readRegistries($: EngineInterface): Promise<Registry[]> {
+  const dir = `${await claudeDir($)}/sessions`
+  const registries: Registry[] = []
+  for (const entry of await $.fs.list(dir)) {
+    if (!entry.name.endsWith('.json')) continue
+    const registry = await readRegistry($, `${dir}/${entry.name}`)
+    if (registry) registries.push(registry)
+  }
+
+  return registries
 }

@@ -4,5 +4,6 @@
   "description": "Delegate a task to a new interactive Claude Code session in a sibling Herdr pane. /sub:spawn starts one without spending a model turn; the parent can also spawn subs on its own through the delegate skill.",
   "author": {
     "name": "lud"
-  }
+  },
+  "types": "./types/index.d.ts"
 }

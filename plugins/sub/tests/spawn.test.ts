@@ -1,6 +1,8 @@
 import type { On } from 'claude-code'
 import { type Engine, describe, expect, mock, test } from 'claude-code/testing'
 
+import { agentNotFound, herdrError, herdrOk } from './fixtures/herdr'
+
 type Agent = { name?: string; agent_status: string; pane_id?: string }
 
 type World = {
@@ -53,29 +55,20 @@ function world(on: On, options: Options = {}): World {
     const [program, ...args] = e.argv
     if (program !== 'herdr') throw new Error(`unexpected ${program}`)
     herdrCalls.push(args)
-    const answer = (json: unknown) => ({
-      value: {
-        exitCode: 0,
-        stdout: JSON.stringify(json),
-        stderr: '',
-        isStdoutTruncated: false,
-        isStderrTruncated: false,
-      },
-    })
     const [noun, verb, target = ''] = args
-    if (noun === 'pane' && verb === 'split') return answer({ result: { pane: { pane_id: 'w1:p9' } } })
+    if (noun === 'pane' && verb === 'split') return herdrOk({ result: { pane: { pane_id: 'w1:p9' } } })
     if (noun === 'agent' && verb === 'get') {
       const agent = agents.get(target)
-      return agent ? answer({ result: { agent } }) : answer({ error: { code: 'agent_not_found' } })
+      return agent ? herdrOk({ result: { agent } }) : agentNotFound(target)
     }
     if (noun === 'agent' && verb === 'start') {
       if (options.paneAgent) agents.set('w1:p9', options.paneAgent)
       if (options.start === 'times_out') return { deny: 'timed out after 100000 ms' }
       return options.start === 'not_ready'
-        ? answer({ error: { code: 'agent_not_ready' } })
-        : answer({ result: { agent: { name: target } } })
+        ? herdrError('cli:agent:start', 'agent_not_ready', `agent ${target} did not become ready`)
+        : herdrOk({ result: { agent: { name: target } } })
     }
-    return answer({ result: {} })
+    return herdrOk({ result: {} })
   })
 
   return { files, herdrCalls, agents }
@@ -267,5 +260,24 @@ describe('the spawn tool', () => {
     const result = await $.tool.run({ tool: 'mcp__sub__spawn', tool_use_id: 'toolu_2', task: 'x', briefing: '', name: 'Bad' })
 
     expect(result).toEqual({ deny: 'sub: sub name must match [a-z][a-z0-9_-]{0,31}: Bad' })
+  })
+
+  test('a command that does not start with /: refused, nothing is written and no pane is split', async ($, on) => {
+    mock.clock(on)
+    const w = world(on)
+    const before = new Map(w.files)
+
+    const result = await $.tool.run({
+      tool: 'mcp__sub__spawn',
+      tool_use_id: 'toolu_3',
+      task: 'x',
+      briefing: '',
+      name: 'sub-cmd',
+      command: 'pm-hello',
+    })
+
+    expect(result).toHaveProperty('deny')
+    expect(w.files).toEqual(before)
+    expect(calls(w, 'pane', 'split')).toHaveLength(0)
   })
 })
