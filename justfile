@@ -34,3 +34,9 @@ install: validate test
     echo "==> $HOME/.claude"
     reinstall
   fi
+
+release bump: validate test
+  release-this {{bump}}
+
+push-release:
+  release-this --push
