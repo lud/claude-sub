@@ -3,11 +3,12 @@ import { type Engine, describe, expect, mock, test } from 'claude-code/testing'
 
 type World = { expansions: string[] }
 
-function briefing(parent: string, task: string): string {
+function briefing(parent: string, task: string, parentId?: string): string {
+  const idLine = parentId ? `Parent session id: ${parentId}\n` : ''
   return `# Briefing for sub-4
 
 Parent session nickname: ${parent}
-Working directory: /work
+${idLine}Working directory: /work
 Your briefing file: /cfg/sub-tasks/sub-4.md
 
 ## Protocol
@@ -27,7 +28,11 @@ function world(on: On, env: Record<string, string>, files: Record<string, string
   mock.env(on, { HERDR_ENV: '1', CLAUDE_CONFIG_DIR: '/cfg', HOME: '/home/u', ...env })
   on('process.hookEnv', () => ({ value: { CLAUDE_PID: '5001' } }))
   on('fs.exists', (_, e) => ({ value: e.path in files }))
-  on('fs.list', () => ({ value: [] }))
+  on('fs.list', (_, e) => ({
+    value: Object.keys(files)
+      .filter(path => path.startsWith(`${e.path}/`) && !path.slice(e.path.length + 1).includes('/'))
+      .map(path => ({ name: path.slice(e.path.length + 1), kind: 'file' as const, size: 1, mtimeMs: 0, isLink: false })),
+  }))
   on('fs.read', (_, e) => {
     const text = files[e.path]
     return text === undefined ? { deny: `ENOENT ${e.path}` } : { value: text }
@@ -95,6 +100,57 @@ describe('/sub:report, in a sub', () => {
     expect(context).toContain('/cfg/sub-tasks/sub-4.md')
   })
 
+  describe('the parent was renamed since the spawn: the session id finds its nickname of now in the session registry', () => {
+    const renamed = { '/cfg/sessions/4242.json': JSON.stringify({ pid: 4242, sessionId: 'parent-session', name: 'renamed-parent' }) }
+
+    test('SUB_PARENT_ID set: the context addresses the new nickname and says the parent was renamed from the old one', async ($, on) => {
+      world(
+        on,
+        { SUB_PARENT: 'old-parent', SUB_PARENT_ID: 'parent-session', SUB_BRIEFING: '/cfg/sub-tasks/sub-4.md', SUB_NAME: 'sub-4' },
+        { ...renamed, '/cfg/sub-tasks/sub-4.md': briefing('old-parent', 'Tidy the parser.', 'parent-session') },
+      )
+
+      const context = (await report($)).context?.join('\n') ?? ''
+
+      expect(context).toContain('reports to its parent: renamed-parent')
+      expect(context).toContain('renamed from old-parent')
+    })
+
+    test('SUB_PARENT_ID and the briefing’s id differ: SUB_PARENT_ID wins', async ($, on) => {
+      world(
+        on,
+        { SUB_PARENT_ID: 'parent-session', SUB_NAME: 'sub-4' },
+        {
+          ...renamed,
+          '/cfg/sessions/4343.json': JSON.stringify({ pid: 4343, sessionId: 'briefed-session', name: 'briefed-parent' }),
+          '/cfg/sub-tasks/sub-4.md': briefing('old-parent', 'Tidy the parser.', 'briefed-session'),
+        },
+      )
+
+      const context = (await report($)).context?.join('\n') ?? ''
+
+      expect(context).toContain('reports to its parent: renamed-parent')
+      expect(context).not.toContain('briefed-parent')
+    })
+
+    test('no SUB_PARENT_ID: the briefing’s Parent session id is used', async ($, on) => {
+      world(on, { SUB_NAME: 'sub-4' }, { ...renamed, '/cfg/sub-tasks/sub-4.md': briefing('old-parent', 'Tidy the parser.', 'parent-session') })
+
+      const context = (await report($)).context?.join('\n') ?? ''
+
+      expect(context).toContain('reports to its parent: renamed-parent')
+    })
+  })
+
+  test('the parent’s session id has no registry with a nickname: the briefed nickname is kept, with no rename note', async ($, on) => {
+    world(on, { SUB_NAME: 'sub-4' }, { '/cfg/sub-tasks/sub-4.md': briefing('old-parent', 'Tidy the parser.', 'gone-session') })
+
+    const context = (await report($)).context?.join('\n') ?? ''
+
+    expect(context).toContain('reports to its parent: old-parent')
+    expect(context).not.toMatch(/renamed/)
+  })
+
   test('no parent found: the context says the parent is unknown, to ask the user, and not to pick a nickname from a listing', async ($, on) => {
     const w = world(on, {}, {})
 
@@ -141,6 +197,22 @@ describe('the system prompt (prompt.compose)', () => {
     expect(added[0]?.text).toContain('pm-parent')
     expect(added[0]?.text).toContain('Tidy the parser in src/parser.ts.')
     expect(added[0]?.text).toMatch(/report/i)
+  })
+
+  test('the parent was renamed since the spawn: the section addresses its nickname of now and names the old one', async ($, on) => {
+    world(
+      on,
+      { SUB_PARENT: 'old-parent', SUB_PARENT_ID: 'parent-session', SUB_NAME: 'sub-4' },
+      {
+        '/cfg/sessions/4242.json': JSON.stringify({ pid: 4242, sessionId: 'parent-session', name: 'renamed-parent' }),
+        '/cfg/sub-tasks/sub-4.md': briefing('old-parent', 'Tidy the parser.', 'parent-session'),
+      },
+    )
+
+    const section = (await compose($, on)).sections.find(s => s.id === 'sub:protocol')
+
+    expect(section?.text).toContain('addressed to renamed-parent')
+    expect(section?.text).toContain('renamed from old-parent')
   })
 
   test('in a session that is not a sub: the sections are unchanged', async ($, on) => {

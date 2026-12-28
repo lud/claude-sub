@@ -35,7 +35,7 @@ type Options = {
   hasNoTasksDir?: boolean
 }
 
-const TEMPLATE = 'Parent: {{PARENT}}\nCwd: {{CWD}}\nBriefing: {{BRIEFING_PATH}}\n\n## Task\n\n{{BODY}}\n'
+const TEMPLATE = 'Parent: {{PARENT}}\nParent id: {{PARENT_ID}}\nCwd: {{CWD}}\nBriefing: {{BRIEFING_PATH}}\n\n## Task\n\n{{BODY}}\n'
 
 const TASKS = '/cfg/sub-tasks'
 
@@ -195,13 +195,14 @@ describe('/sub:spawn', () => {
 
     const briefing = w.files.get('/cfg/sub-tasks/sub-1.md') ?? ''
     expect(briefing).toContain('Parent: test-parent')
+    expect(briefing).toContain('Parent id: test-session')
     expect(briefing).toContain('Cwd: /work')
     expect(briefing).toContain('## Task\n\nbump the deps\n')
 
     expect(calls(w, 'pane', 'split')[0]).toEqual([
       'pane', 'split', '--pane', 'w1:p1', '--direction', 'right', '--cwd', '/work', '--no-focus',
       '--env', 'SUB_BRIEFING=/cfg/sub-tasks/sub-1.md', '--env', 'SUB_PARENT=test-parent',
-      '--env', 'SUB_NAME=sub-1', '--env', 'CLAUDE_CONFIG_DIR=/cfg',
+      '--env', 'SUB_PARENT_ID=test-session', '--env', 'SUB_NAME=sub-1', '--env', 'CLAUDE_CONFIG_DIR=/cfg',
     ])
 
     expect(calls(w, 'agent', 'start')).toHaveLength(0)

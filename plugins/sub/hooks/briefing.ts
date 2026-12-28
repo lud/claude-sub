@@ -1,5 +1,6 @@
 export type BriefingFields = {
   parent: string
+  parentId: string
   cwd: string
   name: string
   briefingPath: string
@@ -23,6 +24,8 @@ export function renderBriefing(template: string, fields: BriefingFields): string
     return line
       .split('{{PARENT}}')
       .join(fields.parent)
+      .split('{{PARENT_ID}}')
+      .join(fields.parentId)
       .split('{{CWD}}')
       .join(fields.cwd)
       .split('{{SUB_NAME}}')
@@ -40,6 +43,13 @@ export function taskLine(body: string): string {
 
 export function briefingField(briefing: string, label: string): string | undefined {
   return briefing.match(new RegExp(`^${label}: *(.*)$`, 'm'))?.[1]
+}
+
+// A briefing rendered by a module older than its template keeps the placeholder.
+export function briefingParentId(briefing: string): string | undefined {
+  const id = briefingField(briefing, 'Parent session id')?.trim()
+
+  return id && !id.includes('{{') ? id : undefined
 }
 
 export function briefingTask(briefing: string): string | undefined {

@@ -10,6 +10,9 @@ type SubSpec = {
   name: string
   // The nickname its briefing names as parent: this session's unless given.
   parent?: string
+  // The session id its briefing names as parent; a briefing written before ids
+  // were recorded has none.
+  parentId?: string
   // Its herdr agent status; a sub with none is one herdr no longer knows.
   status?: Status
   // herdr gives no `agent_session` for it.
@@ -44,11 +47,12 @@ const TASKS = '/cfg/sub-tasks'
 const NOW = Date.UTC(2026, 11, 17, 12)
 const MINUTE = 60_000
 
-function briefing(name: string, parent: string): string {
+function briefing(name: string, parent: string, parentId?: string): string {
+  const idLine = parentId === undefined ? '' : `Parent session id: ${parentId}\n`
   return `# Briefing for ${name}
 
 Parent session nickname: ${parent}
-Working directory: /work
+${idLine}Working directory: /work
 Your briefing file: ${TASKS}/${name}.md
 
 ## Task
@@ -78,7 +82,7 @@ function world(
   specs.forEach((spec, i) => {
     const sub: Sub = { ...spec, pane: `w1:p${11 + i}`, pid: 5001 + i, sessionId: `sess-${spec.name}` }
     subs.set(sub.name, sub)
-    files.set(`${TASKS}/${sub.name}.md`, briefing(sub.name, sub.parent ?? 'test-parent'))
+    files.set(`${TASKS}/${sub.name}.md`, briefing(sub.name, sub.parent ?? 'test-parent', sub.parentId))
     mtimes.set(`${TASKS}/${sub.name}.md`, NOW - (sub.briefingAgeMs ?? 10 * MINUTE))
     if (!sub.status) return
     live.set(sub.name, sub)
@@ -501,6 +505,50 @@ describe('/sub:prune, no argument', () => {
 
   test('this session started no sub: says so, closes nothing', async ($, on) => {
     const w = world(on, [{ name: 'sub-1', status: 'idle', parent: 'someone-else' }])
+    await reported($, w, 'sub-1')
+
+    const answer = await prune($)
+
+    expect(answer.text).toMatch(/no sub/i)
+    expect(actions(w)).toEqual([])
+    expect(hasBriefing(w, 'sub-1')).toBe(true)
+  })
+})
+
+describe('/sub:prune, a briefing that names the parent’s session id', () => {
+  test('this session was renamed since the spawn: the briefing’s old nickname is no matter, the sub is this session’s and is closed', async ($, on) => {
+    const w = world(on, [{ name: 'sub-1', status: 'idle', parent: 'name-before-rename', parentId: 'test-session' }])
+    await reported($, w, 'sub-1')
+
+    const answer = await prune($)
+
+    expect(lines(answer)).toContain(closedLine(w, 'sub-1'))
+    expect(hasBriefing(w, 'sub-1')).toBe(false)
+  })
+
+  test('this session’s nickname cannot be resolved: the id alone makes the sub this session’s, and it is closed', async ($, on) => {
+    const w = world(on, [{ name: 'sub-1', status: 'idle', parentId: 'test-session' }])
+    w.files.delete('/cfg/sessions/4242.json')
+    await reported($, w, 'sub-1')
+
+    const answer = await prune($)
+
+    expect(lines(answer)).toContain(closedLine(w, 'sub-1'))
+  })
+
+  for (const [label, parentId] of [['empty', ''], ['still the template’s placeholder', '{{PARENT_ID}}']] as const) {
+    test(`the id is ${label}: the briefing’s nickname decides, so a sub briefed with this session’s nickname is closed`, async ($, on) => {
+      const w = world(on, [{ name: 'sub-1', status: 'idle', parentId }])
+      await reported($, w, 'sub-1')
+
+      const answer = await prune($)
+
+      expect(lines(answer)).toContain(closedLine(w, 'sub-1'))
+    })
+  }
+
+  test('another session’s id beside this session’s nickname: the sub is not this session’s, left alone', async ($, on) => {
+    const w = world(on, [{ name: 'sub-1', status: 'idle', parent: 'test-parent', parentId: 'other-session' }])
     await reported($, w, 'sub-1')
 
     const answer = await prune($)

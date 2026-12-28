@@ -104,12 +104,13 @@ describe('sub names', () => {
 })
 
 describe('briefing', () => {
-  const template = 'Parent: {{PARENT}}\nCwd: {{CWD}}\nName: {{SUB_NAME}} at {{BRIEFING_PATH}}\n\n## Task\n\n{{BODY}}\n'
-  const fields = { parent: 'p-1', cwd: '/tmp/a&b\\c $&', name: 'sub-x', briefingPath: '/t/sub-x.md' }
+  const template = 'Parent: {{PARENT}} ({{PARENT_ID}})\nCwd: {{CWD}}\nName: {{SUB_NAME}} at {{BRIEFING_PATH}}\n\n## Task\n\n{{BODY}}\n'
+  const fields = { parent: 'p-1', parentId: 'sess-1', cwd: '/tmp/a&b\\c $&', name: 'sub-x', briefingPath: '/t/sub-x.md' }
 
   test('placeholders are replaced literally', () => {
     const text = renderBriefing(template, { ...fields, body: 'task' })
     expect(text).toContain('Cwd: /tmp/a&b\\c $&')
+    expect(text).toContain('Parent: p-1 (sess-1)')
     expect(text).toContain('Name: sub-x at /t/sub-x.md')
     expect(text).not.toContain('{{')
   })

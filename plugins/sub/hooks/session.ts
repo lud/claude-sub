@@ -22,8 +22,12 @@ export async function myNickname($: EngineInterface): Promise<string | undefined
     const own = await readRegistry($, `${dir}/${CLAUDE_PID}.json`)
     if (own?.name) return own.name
   }
-  const sessionId = await $.session.id()
 
+  return nicknameOf($, await $.session.id())
+}
+
+// A session keeps its id through a /rename, so the id finds its nickname of now.
+export async function nicknameOf($: EngineInterface, sessionId: string): Promise<string | undefined> {
   return (await readRegistries($)).find(registry => registry.sessionId === sessionId && registry.name)?.name
 }
 

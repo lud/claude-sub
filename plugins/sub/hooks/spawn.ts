@@ -45,6 +45,7 @@ async function spawnInHerdr($: EngineInterface, request: SpawnRequest): Promise<
 
   const parent = await myNickname($)
   if (!parent) throw new SpawnRefused("could not resolve this session's messaging nickname")
+  const parentId = await $.session.id()
 
   const dir = await tasksDir($)
   const name = request.name ? await givenName($, request.name) : await nextSubName($, dir)
@@ -56,7 +57,7 @@ async function spawnInHerdr($: EngineInterface, request: SpawnRequest): Promise<
 
   const cwd = await $.session.cwd()
   const template = await $.fs.read(`${$.plugin.root}/templates/briefing.md`)
-  const text = renderBriefing(template, { parent, cwd, name, briefingPath: briefing, body })
+  const text = renderBriefing(template, { parent, parentId, cwd, name, briefingPath: briefing, body })
   // Written only while absent, so two parents sharing the directory never both
   // take the same name.
   const { isSet } = await $.fs.write(briefing, text, { ifVersion: 0 })
@@ -64,7 +65,7 @@ async function spawnInHerdr($: EngineInterface, request: SpawnRequest): Promise<
 
   await removeOldBriefings($, dir)
 
-  const pane = await splitForSub($, from, cwd, { name, briefing, parent })
+  const pane = await splitForSub($, from, cwd, { name, briefing, parent, parentId })
   const spawned: Spawned = { name, pane, model, effort, command, cwd, briefing, parent, task: taskLine(body) }
   $.clock.after(0, () => {
     finishSpawn($, spawned).catch(error => $.ui.log(`sub: the wait for ${name} to start failed: ${String(error)}`))
@@ -80,9 +81,14 @@ async function splitForSub(
   $: EngineInterface,
   from: string,
   cwd: string,
-  sub: { name: string; briefing: string; parent: string },
+  sub: { name: string; briefing: string; parent: string; parentId: string },
 ): Promise<string> {
-  const env: Record<string, string> = { SUB_BRIEFING: sub.briefing, SUB_PARENT: sub.parent, SUB_NAME: sub.name }
+  const env: Record<string, string> = {
+    SUB_BRIEFING: sub.briefing,
+    SUB_PARENT: sub.parent,
+    SUB_PARENT_ID: sub.parentId,
+    SUB_NAME: sub.name,
+  }
   const configDir = await $.env.get('CLAUDE_CONFIG_DIR')
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir
   const subTasksDir = await $.env.get('SUB_TASKS_DIR')

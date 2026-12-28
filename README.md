@@ -126,11 +126,14 @@ what decides:
   something since, and that something did not come from here.
 - **Gone** — only its briefing file is left to remove.
 
-Which subs are this session's comes from the briefings it wrote. Whether one
-reported comes from the parent's own `session.receive` hook: a peer message
-carries the sender's address (`uds:<socket path>`), which the module records in
-`$.state`, kept with the transcript (`$.store` is shared by every session of the user, so it holds no report). A sub has reported when the messaging socket of its
-session, found through herdr's `agent_session` and the registry file under
+Which subs are this session's comes from the briefings it wrote: each names the
+parent's session id, which a `/rename` keeps (a briefing with no id is matched on
+the parent's nickname instead). Whether one reported comes from the parent's own
+`session.receive` hook: a peer message carries the sender's address
+(`uds:<socket path>`), which the module records in `$.state`, kept with the
+transcript (`$.store` is shared by every session of the user, so it holds no
+report). A sub has reported when the messaging socket of its session, found
+through herdr's `agent_session` and the registry file under
 `<config dir>/sessions/`, is a recorded address. The address is kept, not the
 nickname, which changes with the session's title. All of it outlives a
 compaction, a reload and a resume, so `/sub:prune` still works in a conversation
@@ -148,8 +151,12 @@ closed, so the session writes its own ending rather than being hung up on.
 `/sub:report`, typed in a sub, costs a turn: the model writes the report. The
 module resolves the parent the sub reports to — the pane environment first, the
 briefing next, never a nickname picked from a listing — and gives it to the model
-beside the command. In a sub, the system prompt also carries the sub protocol (who
-the parent is, the task, the duty to report), so it survives a compaction.
+beside the command. The parent's session id, from `SUB_PARENT_ID` or the briefing,
+finds its nickname of now in the session registry, so a parent renamed since the
+spawn is still reached; the nickname recorded at spawn time is the fallback. In
+a sub, the system prompt also carries the sub protocol (who the parent is, the
+task, the duty to report), so it survives a compaction. It is composed again for
+every prompt sent, so it follows a rename too.
 
 ## Layering
 
